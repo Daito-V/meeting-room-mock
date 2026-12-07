@@ -7,6 +7,9 @@ Google Apps Script の Web アプリで共用ノートPCの貸出と返却を行
 - `Code.gs`: 認証、入力検証、排他制御、シート更新、ロールバック、監査ログ
 - `Index.html`: 貸出申請、確認、返却画面
 - `appsscript.json`: V8、Asia/Tokyo、必要な権限、Webアプリの実行設定
+- `flowchart.md`: 添付の貸出・返却例外分岐図を Mermaid 形式で記載
+- `test-cases.md`: 手動テストケース
+- `prompts.md`: 機能追加、レビュー、仕様確認用のプロンプト集
 
 ## 初期設定
 
