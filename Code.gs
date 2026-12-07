@@ -9,6 +9,8 @@ const APP = Object.freeze({
   timeZone: 'Asia/Tokyo',
   lockWaitMs: 10000,
   maxLoanDays: 14,
+  // The PDFs show month/day but omit the year. Change this to the actual source year if needed.
+  seedLedgerYear: 2026,
   sheetNames: Object.freeze({
     devices: 'devices',
     lendings: 'lendings',
@@ -75,6 +77,221 @@ function setupDatabase_() {
   });
   SpreadsheetApp.flush();
   return '4つのシートを確認しました。既存データは変更していません。';
+}
+
+/** Editor entry point for administrators. The web app rejects calls from other users. */
+function setupSheets() {
+  const activeEmail = activeEmail_();
+  const ownerEmail = normalizeEmail_(Session.getEffectiveUser().getEmail());
+  if (!activeEmail || !ownerEmail || activeEmail !== ownerEmail) {
+    throw new Error('セットアップはスクリプト所有者が Apps Script エディタから実行してください。');
+  }
+  return setupSheets_();
+}
+
+/**
+ * One-time spreadsheet setup and sample-data import based on the supplied PDFs.
+ * Run from the Apps Script editor after setting APP.spreadsheetId.
+ * Existing business records are never overwritten.
+ */
+function setupSheets_() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(APP.lockWaitMs)) throw new Error('別の処理中のためセットアップできません。時間をおいて再実行してください。');
+  try {
+    setupDatabase_();
+    const tables = {
+      devices: readTable_('devices'),
+      lendings: readTable_('lendings'),
+      employees: readTable_('employees'),
+      audit: readTable_('audit')
+    };
+    const populated = Object.keys(tables).filter(function (key) { return tables[key].records.length > 0; });
+    if (populated.length) {
+      return '既存レコードがあるため初期データ投入をスキップしました（' + populated.join(', ') + '）。データは変更していません。';
+    }
+
+    // asset_no, model_name, status, purchased_at (from 端末マスタと棚卸の結果.pdf)
+    const deviceSeed = [
+      ['PC-0001', 'ノートA', 'AVAILABLE', '2021/04/01'],
+      ['PC-0002', 'ノートA', 'AVAILABLE', '2021/04/01'],
+      ['PC-0003', 'ノートA', 'LENT', '2021/04/01'],
+      ['PC-0004', 'ノートA', 'REPAIR', '2021/04/01'],
+      ['PC-0005', 'ノートB', 'LENT', '2022/03/15'],
+      ['PC-0006', 'ノートB', 'AVAILABLE', '2022/03/15'],
+      ['PC-0007', 'ノートB', 'LENT', '2022/03/15'],
+      ['PC-0008', 'ノートB', 'AVAILABLE', '2022/03/15'],
+      ['PC-0009', 'ノートB', 'LENT', '2022/03/15'],
+      ['PC-0010', 'ノートC', 'DISPOSED', '2019/09/01'],
+      ['PC-0011', 'ノートC', 'AVAILABLE', '2023/06/20'],
+      ['PC-0012', 'ノートC', 'LENT', '2023/06/20'],
+      ['PC-0013', 'ノートC', 'AVAILABLE', '2023/06/20'],
+      ['PC-0014', 'ノートC', 'LENT', '2023/06/20'],
+      ['PC-0015', 'ノートD', 'LENT', '2024/08/05'],
+      ['PC-0016', 'ノートD', 'AVAILABLE', '2024/08/05'],
+      ['PC-0017', 'ノートD', 'AVAILABLE', '2024/08/05'],
+      ['PC-0018', 'ノートD', 'LENT', '2024/08/05'],
+      ['PC-0019', 'ノートD', 'AVAILABLE', '2024/08/05'],
+      ['PC-0020', 'ノートD', 'AVAILABLE', '2024/08/05']
+    ];
+
+    // id, device_id(asset_no), user_id, lent_at(M/D HH:mm), due_date(M/D),
+    // returned_at(M/D HH:mm or blank), purpose (from 貸出台帳の抜粋.pdf)
+    const ledgerSeed = [
+      ['L-001', 'PC-0002', 'E-1011', '02/03 09:12', '02/10', '02/09 17:40', '出張'],
+      ['L-002', 'PC-0005', 'E-1024', '02/04 10:05', '02/12', '02/12 09:20', '検証'],
+      ['L-003', 'PC-0008', 'E-1033', '02/05 13:30', '02/19', '02/18 16:05', '常駐先作業'],
+      ['L-004', 'PC-0011', 'E-1042', '02/06 08:55', '02/13', '02/13 10:11', '出張'],
+      ['L-005', 'PC-0003', 'E-1055', '02/09 11:20', '02/16', '02/16 14:32', '研修'],
+      ['L-006', 'PC-0014', 'E-1061', '02/10 15:44', '02/24', '02/25 09:03', '常駐先作業'],
+      ['L-007', 'PC-0007', 'E-1077', '02/12 09:30', '02/19', '02/19 18:20', '出張'],
+      ['L-008', 'PC-0019', 'E-1080', '02/13 14:10', '02/20', '02/20 11:55', '検証'],
+      ['L-009', 'PC-0002', 'E-1090', '02/17 10:00', '02/24', '02/24 16:40', '研修'],
+      ['L-010', 'PC-0016', 'E-1011', '02/18 09:45', '03/04', '03/03 17:12', '常駐先作業'],
+      ['L-011', 'PC-0005', 'E-1042', '02/20 13:05', '02/27', '02/27 10:30', '出張'],
+      ['L-012', 'PC-0009', 'E-1024', '02/24 08:40', '03/03', '03/02 18:05', '検証'],
+      ['L-013', 'PC-0011', 'E-1033', '02/26 11:15', '03/12', '03/11 15:20', '常駐先作業'],
+      ['L-014', 'PC-0020', 'E-1055', '03/02 10:30', '03/09', '03/09 09:50', '研修'],
+      ['L-015', 'PC-0014', 'E-1061', '03/04 14:00', '03/18', '03/19 08:30', '常駐先作業'],
+      ['L-016', 'PC-0003', 'E-1077', '03/05 09:20', '03/12', '03/12 17:00', '出張'],
+      ['L-017', 'PC-0017', 'E-1080', '03/09 13:40', '03/16', '03/16 12:15', '検証'],
+      ['L-018', 'PC-0008', 'E-1090', '03/11 08:50', '03/25', '03/24 16:45', '常駐先作業'],
+      ['L-019', 'PC-0019', 'E-1011', '03/12 15:10', '03/19', '03/19 10:05', '研修'],
+      ['L-020', 'PC-0016', 'E-1024', '03/16 09:00', '03/23', '03/23 14:20', '出張'],
+      ['L-021', 'PC-0003', 'E-1042', '03/23 09:15', '03/30', '', '出張'],
+      ['L-022', 'PC-0007', 'E-1055', '03/24 10:40', '04/07', '', '常駐先作業'],
+      ['L-023', 'PC-0007', 'E-1061', '03/24 10:41', '04/07', '', '常駐先作業'],
+      ['L-024', 'PC-0012', 'E-1033', '03/25 13:20', '04/08', '', '常駐先作業'],
+      ['L-025', 'PC-0015', 'E-1077', '03/26 08:35', '04/02', '', '検証'],
+      ['L-026', 'PC-0015', 'E-1080', '03/26 08:35', '04/02', '', '検証'],
+      ['L-027', 'PC-0018', 'E-1090', '03/27 14:50', '04/10', '', '研修'],
+      ['L-028', 'PC-0020', 'E-1011', '03/30 09:05', '04/06', '04/06 11:30', '出張'],
+      ['L-029', 'PC-0017', 'E-1024', '03/31 10:20', '04/07', '04/07 16:10', '検証'],
+      ['L-030', 'PC-0011', 'E-1042', '04/01 08:45', '04/08', '04/08 09:40', '常駐先作業']
+    ];
+
+    // The source gives codes, departments and employment states, but no names/emails.
+    const employeeReference = {
+      'E-1011': ['営業部', 'ACTIVE'],
+      'E-1024': ['情報システム部', 'ACTIVE'],
+      'E-1033': ['営業部', 'RETIRED'],
+      'E-1042': ['管理部', 'ACTIVE'],
+      'E-1055': ['営業部', 'ACTIVE'],
+      'E-1061': ['技術部', 'ACTIVE'],
+      'E-1077': ['技術部', 'ACTIVE'],
+      'E-1080': ['営業部', 'ACTIVE'],
+      'E-1090': ['管理部', 'LEAVE']
+    };
+
+    const employeeIds = Array.from(new Set(ledgerSeed.map(function (row) { return row[2]; })));
+    const deviceRows = deviceSeed.map(function (row, index) {
+      return {
+        id: index + 1,
+        asset_no: row[0],
+        model_name: row[1],
+        device_type: 'LAPTOP',
+        status: row[2],
+        purchased_at: dateValue_(parseDateInput_(row[3]))
+      };
+    });
+    const employeeRows = employeeIds.map(function (id) {
+      const reference = employeeReference[id] || ['', ''];
+      return {
+        id: id,
+        name: '',
+        department: reference[0],
+        employment_status: reference[1],
+        email: ''
+      };
+    });
+    const lendingRows = ledgerSeed.map(function (row) {
+      return {
+        id: row[0],
+        device_id: row[1],
+        user_id: row[2],
+        lent_at: sourceDateTime_(row[3]),
+        due_date: dateValue_(sourceDateKey_(row[4])),
+        returned_at: row[5] ? sourceDateTime_(row[5]) : '',
+        purpose: safeCellText_(row[6])
+      };
+    });
+
+    const writes = [
+      { table: tables.devices, fields: APP.headers.devices, rows: deviceRows },
+      { table: tables.employees, fields: APP.headers.employees, rows: employeeRows },
+      { table: tables.lendings, fields: APP.headers.lendings, rows: lendingRows }
+    ];
+    try {
+      writes.forEach(function (entry) {
+        writeRowsByColumns_(entry.table, entry.fields, entry.rows);
+      });
+      setSeedColumnFormat_(tables.devices, 'asset_no', deviceRows.length, '@');
+      setSeedColumnFormat_(tables.devices, 'purchased_at', deviceRows.length, 'yyyy/mm/dd');
+      setSeedColumnFormat_(tables.employees, 'id', employeeRows.length, '@');
+      setSeedColumnFormat_(tables.employees, 'email', employeeRows.length, '@');
+      setSeedColumnFormat_(tables.lendings, 'id', lendingRows.length, '@');
+      setSeedColumnFormat_(tables.lendings, 'device_id', lendingRows.length, '@');
+      setSeedColumnFormat_(tables.lendings, 'user_id', lendingRows.length, '@');
+      setSeedColumnFormat_(tables.lendings, 'lent_at', lendingRows.length, 'yyyy/mm/dd hh:mm:ss');
+      setSeedColumnFormat_(tables.lendings, 'due_date', lendingRows.length, 'yyyy/mm/dd');
+      setSeedColumnFormat_(tables.lendings, 'returned_at', lendingRows.length, 'yyyy/mm/dd hh:mm:ss');
+      SpreadsheetApp.flush();
+    } catch (err) {
+      let rollbackOk = true;
+      writes.forEach(function (entry) {
+        try {
+          clearRowsByColumns_(entry.table, entry.fields, entry.rows.length);
+        } catch (rollbackError) {
+          rollbackOk = false;
+          console.error('setupSheets_ rollback failed for ' + entry.table.sheet.getName() + ': ' + errorText_(rollbackError));
+        }
+      });
+      SpreadsheetApp.flush();
+      if (!rollbackOk) logCritical_('setupSheets_ rollback failed', { spreadsheetId: APP.spreadsheetId });
+      throw new Error((rollbackOk ? '初期データを戻しました。' : '初期データの一部を戻せませんでした。管理者確認が必要です。') + ' ' + errorText_(err));
+    }
+
+    return 'セットアップ完了: 端末20件、社員' + employeeRows.length + '件、貸出台帳30件を作成しました。メールアドレスと氏名を登録してから利用してください。';
+  } finally {
+    flushAndRelease_(lock);
+  }
+}
+
+function writeRowsByColumns_(table, fields, rows) {
+  fields.forEach(function (field) {
+    const values = rows.map(function (row) { return [row[field]]; });
+    table.sheet.getRange(2, table.column(field), values.length, 1).setValues(values);
+  });
+}
+
+function clearRowsByColumns_(table, fields, rowCount) {
+  if (!rowCount) return;
+  fields.forEach(function (field) {
+    table.sheet.getRange(2, table.column(field), rowCount, 1).clearContent();
+  });
+}
+
+function setSeedColumnFormat_(table, field, rowCount, format) {
+  if (!rowCount) return;
+  table.sheet.getRange(2, table.column(field), rowCount, 1).setNumberFormat(format);
+}
+
+function sourceDateKey_(monthDay) {
+  const match = String(monthDay || '').match(/^(\d{1,2})\/(\d{1,2})$/);
+  if (!match) throw new Error('台帳の日付形式が不正です: ' + monthDay);
+  const key = String(APP.seedLedgerYear).padStart(4, '0') + '-' + String(match[1]).padStart(2, '0') + '-' + String(match[2]).padStart(2, '0');
+  const validated = parseDateInput_(key);
+  if (!validated) throw new Error('台帳の日付が実在しません: ' + monthDay);
+  return validated;
+}
+
+function sourceDateTime_(monthDayTime) {
+  const match = String(monthDayTime || '').match(/^(\d{1,2})\/(\d{1,2})\s+(\d{2}):(\d{2})$/);
+  if (!match) throw new Error('台帳の日時形式が不正です: ' + monthDayTime);
+  const dateKey = sourceDateKey_(match[1] + '/' + match[2]);
+  const hour = Number(match[3]);
+  const minute = Number(match[4]);
+  if (hour > 23 || minute > 59) throw new Error('台帳の時刻が不正です: ' + monthDayTime);
+  return new Date(dateKey + 'T' + match[3] + ':' + match[4] + ':00+09:00');
 }
 
 /** Initial screen data. Inactive employees can still see their own return list. */
