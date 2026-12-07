@@ -5,12 +5,11 @@
  * user's email and employees.email; a missing identity always fails closed.
  */
 const APP = Object.freeze({
-  spreadsheetId: 'PASTE_SPREADSHEET_ID_HERE',
+  spreadsheetIdProperty: 'SPREADSHEET_ID',
+  seedLedgerYearProperty: 'SEED_LEDGER_YEAR',
   timeZone: 'Asia/Tokyo',
   lockWaitMs: 10000,
   maxLoanDays: 14,
-  // The PDFs show month/day but omit the year. Change this to the actual source year if needed.
-  seedLedgerYear: 2026,
   sheetNames: Object.freeze({
     devices: 'devices',
     lendings: 'lendings',
@@ -47,7 +46,7 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-/** Run once from the Apps Script editor after setting APP.spreadsheetId. */
+/** Run once from the Apps Script editor after configuring Script Properties. */
 function setupDatabase_() {
   const ss = getSpreadsheet_();
   Object.keys(APP.sheetNames).forEach(function (key) {
@@ -91,7 +90,7 @@ function setupSheets() {
 
 /**
  * One-time spreadsheet setup and sample-data import based on the supplied PDFs.
- * Run from the Apps Script editor after setting APP.spreadsheetId.
+ * Run from the Apps Script editor after configuring Script Properties.
  * Existing business records are never overwritten.
  */
 function setupSheets_() {
@@ -109,6 +108,7 @@ function setupSheets_() {
     if (populated.length) {
       return '既存レコードがあるため初期データ投入をスキップしました（' + populated.join(', ') + '）。データは変更していません。';
     }
+    const seedYear = getSeedLedgerYear_();
 
     // asset_no, model_name, status, purchased_at (from 端末マスタと棚卸の結果.pdf)
     const deviceSeed = [
@@ -208,9 +208,9 @@ function setupSheets_() {
         id: row[0],
         device_id: row[1],
         user_id: row[2],
-        lent_at: sourceDateTime_(row[3]),
-        due_date: dateValue_(sourceDateKey_(row[4])),
-        returned_at: row[5] ? sourceDateTime_(row[5]) : '',
+        lent_at: sourceDateTime_(row[3], seedYear),
+        due_date: dateValue_(sourceDateKey_(row[4], seedYear)),
+        returned_at: row[5] ? sourceDateTime_(row[5], seedYear) : '',
         purpose: safeCellText_(row[6])
       };
     });
@@ -246,7 +246,7 @@ function setupSheets_() {
         }
       });
       SpreadsheetApp.flush();
-      if (!rollbackOk) logCritical_('setupSheets_ rollback failed', { spreadsheetId: APP.spreadsheetId });
+      if (!rollbackOk) logCritical_('setupSheets_ rollback failed', { stage: 'initial seed' });
       throw new Error((rollbackOk ? '初期データを戻しました。' : '初期データの一部を戻せませんでした。管理者確認が必要です。') + ' ' + errorText_(err));
     }
 
@@ -275,19 +275,19 @@ function setSeedColumnFormat_(table, field, rowCount, format) {
   table.sheet.getRange(2, table.column(field), rowCount, 1).setNumberFormat(format);
 }
 
-function sourceDateKey_(monthDay) {
+function sourceDateKey_(monthDay, year) {
   const match = String(monthDay || '').match(/^(\d{1,2})\/(\d{1,2})$/);
   if (!match) throw new Error('台帳の日付形式が不正です: ' + monthDay);
-  const key = String(APP.seedLedgerYear).padStart(4, '0') + '-' + String(match[1]).padStart(2, '0') + '-' + String(match[2]).padStart(2, '0');
+  const key = String(year).padStart(4, '0') + '-' + String(match[1]).padStart(2, '0') + '-' + String(match[2]).padStart(2, '0');
   const validated = parseDateInput_(key);
   if (!validated) throw new Error('台帳の日付が実在しません: ' + monthDay);
   return validated;
 }
 
-function sourceDateTime_(monthDayTime) {
+function sourceDateTime_(monthDayTime, year) {
   const match = String(monthDayTime || '').match(/^(\d{1,2})\/(\d{1,2})\s+(\d{2}):(\d{2})$/);
   if (!match) throw new Error('台帳の日時形式が不正です: ' + monthDayTime);
-  const dateKey = sourceDateKey_(match[1] + '/' + match[2]);
+  const dateKey = sourceDateKey_(match[1] + '/' + match[2], year);
   const hour = Number(match[3]);
   const minute = Number(match[4]);
   if (hour > 23 || minute > 59) throw new Error('台帳の時刻が不正です: ' + monthDayTime);
@@ -647,10 +647,21 @@ function validateLend_(assetNo, userId, dueDate, purpose, email) {
 }
 
 function getSpreadsheet_() {
-  if (!APP.spreadsheetId || APP.spreadsheetId === 'PASTE_SPREADSHEET_ID_HERE') {
-    throw new Error('Code.gs の APP.spreadsheetId に対象スプレッドシートのIDを設定してください。');
+  const spreadsheetId = String(PropertiesService.getScriptProperties().getProperty(APP.spreadsheetIdProperty) || '').trim();
+  if (!spreadsheetId) {
+    throw new Error('Apps Script のスクリプトプロパティに SPREADSHEET_ID を設定してください。');
   }
-  return SpreadsheetApp.openById(APP.spreadsheetId);
+  return SpreadsheetApp.openById(spreadsheetId);
+}
+
+function getSeedLedgerYear_() {
+  const rawYear = String(PropertiesService.getScriptProperties().getProperty(APP.seedLedgerYearProperty) || '').trim();
+  if (!/^\d{4}$/.test(rawYear)) {
+    throw new Error('Apps Script のスクリプトプロパティに SEED_LEDGER_YEAR（YYYY）を設定してください。');
+  }
+  const year = Number(rawYear);
+  if (year < 1900 || year > 9999) throw new Error('SEED_LEDGER_YEAR は1900〜9999の範囲で設定してください。');
+  return year;
 }
 
 function readTable_(key) {
