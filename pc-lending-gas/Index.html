@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1f2937;
+      --muted: #64748b;
+      --line: #dbe3ed;
+      --brand: #1756a9;
+      --brand-dark: #10427f;
+      --pale: #f3f7fc;
+      --danger: #9f2f2f;
+      --danger-bg: #fff1f1;
+      --ok: #17663b;
+      --ok-bg: #eaf8ef;
+      font-family: Arial, "Noto Sans JP", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #f6f8fb; }
+    header { background: #fff; border-bottom: 1px solid var(--line); }
+    .wrap { width: min(960px, calc(100% - 32px)); margin: 0 auto; }
+    .top { padding: 24px 0 20px; }
+    h1 { margin: 0; font-size: 25px; letter-spacing: .02em; }
+    .subtitle { color: var(--muted); margin: 7px 0 0; font-size: 14px; }
+    main { padding: 22px 0 48px; }
+    .userline { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 18px; color: var(--muted); font-size: 14px; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; margin: 0 0 18px; box-shadow: 0 2px 7px rgba(28, 47, 75, .04); }
+    h2 { margin: 0 0 16px; font-size: 19px; }
+    h3 { margin: 0 0 9px; font-size: 16px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .field { margin: 0 0 15px; }
+    label { display: block; font-weight: 700; font-size: 14px; margin-bottom: 7px; }
+    input, select, textarea { width: 100%; border: 1px solid #b8c5d5; border-radius: 8px; padding: 11px 12px; color: var(--ink); background: white; font: inherit; }
+    textarea { min-height: 84px; resize: vertical; }
+    input:focus, select:focus, textarea:focus { outline: 3px solid rgba(23, 86, 169, .15); border-color: var(--brand); }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.5; }
+    .buttonrow { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    button { border: 0; border-radius: 8px; padding: 11px 16px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover { background: var(--brand-dark); }
+    button.secondary { background: #eef2f7; color: var(--ink); border: 1px solid var(--line); }
+    button.secondary:hover { background: #e3eaf3; }
+    button.return { background: #4a6079; padding: 8px 12px; font-size: 14px; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .notice { border-radius: 9px; padding: 12px 14px; margin: 0 0 16px; background: var(--pale); color: #34445a; line-height: 1.6; font-size: 14px; }
+    .notice.error { background: var(--danger-bg); color: var(--danger); }
+    .notice.success { background: var(--ok-bg); color: var(--ok); }
+    .notice.warning { background: #fff7e6; color: #8a5100; }
+    .notice[hidden], [hidden] { display: none !important; }
+    .loan { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+    .loan:first-child { border-top: 0; }
+    .loan-detail { min-width: 0; }
+    .asset { font-size: 16px; font-weight: 700; }
+    .loan-meta { color: var(--muted); font-size: 13px; margin-top: 5px; }
+    .badge { display: inline-block; border-radius: 100px; padding: 3px 9px; margin-left: 6px; font-size: 12px; background: #eef2f7; color: #526275; }
+    .badge.late { background: #fff0dd; color: #9b5400; }
+    .badge.review { background: #fff0dd; color: #9b5400; }
+    .confirm-box { background: var(--pale); border-radius: 10px; padding: 15px; margin: 14px 0; line-height: 1.75; white-space: pre-line; }
+    .loading { color: var(--muted); padding: 18px 0; }
+    footer { color: var(--muted); font-size: 12px; padding-top: 10px; }
+    @media (max-width: 650px) {
+      .grid { grid-template-columns: 1fr; gap: 0; }
+      .card { padding: 18px; }
+      h1 { font-size: 21px; }
+      .loan { align-items: flex-start; }
+      .userline { display: block; line-height: 1.7; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <h1>PC貸出・返却</h1>
+      <p class="subtitle">共用ノートPCの貸出申請と返却を行います。</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="loading" class="loading">社員情報と端末の状態を確認しています…</div>
+    <div id="message" class="notice" role="status" aria-live="polite" hidden></div>
+    <div id="app" hidden>
+      <div class="userline"><span id="userLabel"></span><span id="identityLabel"></span></div>
+
+      <section class="card" id="borrowCard">
+        <h2>貸出を申請する</h2>
+        <div id="borrowInfo" class="notice" hidden></div>
+        <div id="borrowForm">
+          <div class="grid">
+            <div class="field">
+              <label for="assetNo">貸し出す端末</label>
+              <select id="assetNo" required></select>
+              <div class="hint" id="inventoryHint"></div>
+            </div>
+            <div class="field">
+              <label for="dueDate">返却予定日</label>
+              <input id="dueDate" type="date" required>
+              <div class="hint" id="dueHint"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="purpose">利用目的</label>
+            <textarea id="purpose" maxlength="100" required placeholder="例：出張、研修、検証"></textarea>
+            <div class="hint">前後の空白を除いて100文字以内で入力してください。</div>
+          </div>
+          <div class="buttonrow"><button id="reviewButton" type="button">申請内容を確認</button></div>
+        </div>
+        <div id="lendConfirm" hidden>
+          <h3>申請内容の確認</h3>
+          <div class="confirm-box" id="lendSummary"></div>
+          <div class="buttonrow">
+            <button id="lendSubmit" type="button">この内容で確定</button>
+            <button id="lendBack" class="secondary" type="button">戻って修正</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>借用中の端末を返却する</h2>
+        <div id="returnList"></div>
+      </section>
+      <footer>貸出確定・返却確定時に、端末状態と貸出台帳をサーバー側で再確認します。</footer>
+    </div>
+  </main>
+
+  <script>
+    let appData = null;
+    let pendingLend = null;
+    let busy = false;
+
+    document.addEventListener('DOMContentLoaded', function () {
+      document.getElementById('reviewButton').addEventListener('click', reviewLend);
+      document.getElementById('lendSubmit').addEventListener('click', submitLend);
+      document.getElementById('lendBack').addEventListener('click', function () {
+        document.getElementById('lendConfirm').hidden = true;
+        document.getElementById('borrowForm').hidden = false;
+      });
+      loadData();
+    });
+
+    function loadData() {
+      document.getElementById('loading').hidden = false;
+      document.getElementById('app').hidden = true;
+      google.script.run
+        .withSuccessHandler(function (data) {
+          document.getElementById('loading').hidden = true;
+          if (!data || !data.ok) {
+            showTopMessage(data && data.message ? data.message : '画面を読み込めませんでした。管理者に連絡してください。', 'error');
+            return;
+          }
+          appData = data;
+          document.getElementById('app').hidden = false;
+          render(data);
+        })
+        .withFailureHandler(function () {
+          document.getElementById('loading').hidden = true;
+          showTopMessage('画面を読み込めませんでした。時間をおいて再度お試しください。', 'error');
+        })
+        .getBootstrapData();
+    }
+
+    function render(data) {
+      document.getElementById('userLabel').textContent = data.user.name + ' さん（' + data.user.department + '）';
+      document.getElementById('identityLabel').textContent = data.user.email;
+      document.getElementById('dueDate').min = data.today;
+      document.getElementById('dueDate').max = data.maxDueDate;
+      document.getElementById('dueHint').textContent = '本日から14日以内で指定できます。';
+
+      const select = document.getElementById('assetNo');
+      select.replaceChildren();
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = data.availableDevices.length ? '端末を選択してください' : '貸出可能な端末はありません';
+      select.appendChild(placeholder);
+      data.availableDevices.forEach(function (device) {
+        const option = document.createElement('option');
+        option.value = device.assetNo;
+        option.textContent = device.assetNo + '　' + device.modelName;
+        select.appendChild(option);
+      });
+      const noInventory = data.availableDevices.length === 0;
+      select.disabled = noInventory || !data.canBorrow;
+      document.getElementById('inventoryHint').textContent = noInventory
+        ? '現在貸出可能なPCがありません。管理者に確認してください。'
+        : '表示される端末は、LAPTOPかつ貸出可能な状態のものです。';
+
+      const borrowInfo = document.getElementById('borrowInfo');
+      const borrowForm = document.getElementById('borrowForm');
+      if (!data.canBorrow) {
+        borrowInfo.textContent = '在籍中の社員のみ貸出できます。返却手続きは引き続き利用できます。';
+        borrowInfo.hidden = false;
+        borrowInfo.classList.add('error');
+        borrowForm.hidden = true;
+      } else if (noInventory) {
+        borrowInfo.textContent = '現在貸出可能なPCがありません。';
+        borrowInfo.hidden = false;
+        borrowInfo.classList.remove('error');
+        document.getElementById('reviewButton').disabled = true;
+      } else {
+        borrowInfo.hidden = true;
+        borrowForm.hidden = false;
+        document.getElementById('reviewButton').disabled = false;
+      }
+      renderReturns(data.returns);
+    }
+
+    function renderReturns(returns) {
+      const host = document.getElementById('returnList');
+      host.replaceChildren();
+      if (!returns.length) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = '現在借りている端末はありません。';
+        host.appendChild(empty);
+        return;
+      }
+      returns.forEach(function (loan) {
+        const row = document.createElement('div');
+        row.className = 'loan';
+        const detail = document.createElement('div');
+        detail.className = 'loan-detail';
+        const title = document.createElement('div');
+        title.className = 'asset';
+        title.textContent = loan.assetNo + (loan.modelName ? '　' + loan.modelName : '');
+        if (loan.overdue) {
+          const badge = document.createElement('span');
+          badge.className = 'badge late';
+          badge.textContent = '延滞中';
+          title.appendChild(badge);
+        }
+        const meta = document.createElement('div');
+        meta.className = 'loan-meta';
+        meta.textContent = '返却予定日：' + loan.dueDate +
+          (loan.needsAdmin ? '　端末状態または貸出台帳に不整合があるため、管理者に連絡してください。' : '');
+        detail.append(title, meta);
+        if (loan.needsAdmin) {
+          const badge = document.createElement('span');
+          badge.className = 'badge review';
+          badge.textContent = '管理者確認が必要';
+          row.append(detail, badge);
+        } else {
+          const button = document.createElement('button');
+          button.className = 'return';
+          button.type = 'button';
+          button.textContent = '返却する';
+          button.addEventListener('click', function () { confirmReturn(loan); });
+          row.append(detail, button);
+        }
+        host.appendChild(row);
+      });
+    }
+
+    function reviewLend() {
+      if (busy || !appData) return;
+      const assetNo = document.getElementById('assetNo').value;
+      const dueDate = document.getElementById('dueDate').value;
+      const purpose = document.getElementById('purpose').value;
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (result) {
+          setBusy(false);
+          if (!result || !result.ok) {
+            showTopMessage(result && result.message ? result.message : '入力内容を確認できませんでした。', 'error');
+            return;
+          }
+          pendingLend = { assetNo: assetNo, userId: appData.user.id, dueDate: dueDate, purpose: purpose };
+          const selected = appData.availableDevices.find(function (d) { return d.assetNo === assetNo; });
+          document.getElementById('lendSummary').textContent =
+            '端末：' + assetNo + (selected ? '　' + selected.modelName : '') + '\n' +
+            '返却予定日：' + result.dueDate + '\n' +
+            '利用目的：' + purpose.trim();
+          document.getElementById('borrowForm').hidden = true;
+          document.getElementById('lendConfirm').hidden = false;
+          clearTopMessage();
+        })
+        .withFailureHandler(function () {
+          setBusy(false);
+          showTopMessage('入力内容を確認できませんでした。時間をおいて再度お試しください。', 'error');
+        })
+        .validateLendRequest(assetNo, appData.user.id, dueDate, purpose);
+    }
+
+    function submitLend() {
+      if (busy || !pendingLend) return;
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (result) {
+          setBusy(false);
+          if (!result || !result.ok) {
+            document.getElementById('lendConfirm').hidden = true;
+            document.getElementById('borrowForm').hidden = false;
+            showTopMessage(result && result.message ? result.message : '貸出を確定できませんでした。', 'error');
+            return;
+          }
+          document.getElementById('lendConfirm').hidden = true;
+          document.getElementById('borrowForm').hidden = false;
+          document.getElementById('purpose').value = '';
+          pendingLend = null;
+          showTopMessage(result.message, result.warning ? 'warning' : 'success');
+          loadData();
+        })
+        .withFailureHandler(function () {
+          setBusy(false);
+          showTopMessage('貸出を確定できませんでした。画面を更新して状態を確認してください。', 'error');
+        })
+        .lendDevice(pendingLend.assetNo, pendingLend.userId, pendingLend.dueDate, pendingLend.purpose);
+    }
+
+    function confirmReturn(loan) {
+      if (busy || !appData) return;
+      const promptText = loan.overdue
+        ? loan.assetNo + ' を返却します。返却期限を過ぎていますが、返却を続けますか？'
+        : loan.assetNo + ' を返却しますか？';
+      if (!window.confirm(promptText)) return;
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (result) {
+          setBusy(false);
+          if (!result || !result.ok) {
+            showTopMessage(result && result.message ? result.message : '返却を確定できませんでした。', 'error');
+            loadData();
+            return;
+          }
+          showTopMessage(result.message, result.warning ? 'warning' : 'success');
+          loadData();
+        })
+        .withFailureHandler(function () {
+          setBusy(false);
+          showTopMessage('返却を確定できませんでした。画面を更新して状態を確認してください。', 'error');
+        })
+        .returnDevice(loan.assetNo, appData.user.id);
+    }
+
+    function setBusy(value) {
+      busy = value;
+      ['reviewButton', 'lendSubmit', 'lendBack'].forEach(function (id) {
+        const button = document.getElementById(id);
+        if (button) button.disabled = value;
+      });
+      document.querySelectorAll('button.return').forEach(function (button) { button.disabled = value; });
+    }
+
+    function showTopMessage(text, kind) {
+      const node = document.getElementById('message');
+      node.textContent = text;
+      node.className = 'notice ' + (kind || '');
+      node.hidden = false;
+    }
+
+    function clearTopMessage() {
+      const node = document.getElementById('message');
+      node.textContent = '';
+      node.hidden = true;
+    }
+  </script>
+</body>
+</html>
