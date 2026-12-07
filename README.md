@@ -10,7 +10,7 @@ Google Apps Script の Web アプリで共用ノートPCの貸出と返却を行
 - `flowchart.md`: 貸出・返却の例外系補完後フロー図（Mermaid 形式）
 - `test-cases.md`: テストケース表と手動テストの実行結果
 - `20261204 PC貸出資料 - 例外洗い出し.md`: 例外洗い出しCSVのMarkdown版
-- `prompt.md`: Gemini / Codex のチャット依頼ログ
+- `prompts.md`: Gemini / Codex のチャット依頼ログ
 - `PC貸出機能 仕様書(統合版）.md`: PC貸出機能の例外系統合仕様書
 
 ## 補完後のフロー図で増えたひし形の数
