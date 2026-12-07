@@ -11,6 +11,7 @@ Google Apps Script の Web アプリで共用ノートPCの貸出と返却を行
 - `test-cases.md`: 手動テストケース
 - `prompts.md`: 機能追加、レビュー、仕様確認用のプロンプト集
 - `prompt.md`: このチャットでのユーザー依頼ログ
+- `20261204 PC貸出資料 - 例外洗い出し.md`: 例外洗い出しCSVのMarkdown版
 - `PC貸出機能 仕様書(統合版）.md`: PC貸出機能の統合仕様書
 
 ## 初期設定
