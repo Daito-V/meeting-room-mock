@@ -1,6 +1,6 @@
 # AIP-4 PC貸出・返却 例外分岐フロー
 
-添付の「AIP-4 PC貸出・返却 例外分岐フロー（判断16個）」を Mermaid 形式にしたものです。GitHub など Mermaid 表示に対応した Markdown ビューアーで図として表示できます。
+添付の「AIP-4 PC貸出・返却 例外分岐フロー（判断16個）」を Mermaid 形式にし、実装コード（`Code.gs`）の安全な更新順序と一致させたものです。GitHub など Mermaid 表示に対応した Markdown ビューアーで図として表示できます。
 
 ```mermaid
 flowchart TD
@@ -37,12 +37,12 @@ flowchart TD
         unavailable[貸出中／利用不可]
         employeeHasNoOpen{社員に延滞・未返却<br/>貸出がないか}
         consultReturn[返却または管理者相談]
-        addLoan[貸出台帳に新規行を追加]
         setLent[端末状態をLENTに更新]
+        addLoan[貸出台帳に新規行を追加]
         lendingWritesOk{両方の書込が<br/>成功したか}
         lendingAudit[監査ログ記録]
         lendingDone((貸出完了))
-        rollbackLoan[貸出台帳行を削除し<br/>端末状態を復旧]
+        rollbackLoan[追加した台帳行を確認削除し<br/>端末状態をAVAILABLEに復旧]
         lendingRollbackOk{ロールバックが<br/>成功したか}
         lendingRecovered[処理失敗・復旧済み]
         lendingStop[利用停止・管理者へ連絡]
@@ -60,9 +60,9 @@ flowchart TD
         availableAndNoOpen -- いいえ --> unavailable
         availableAndNoOpen -- はい --> employeeHasNoOpen
         employeeHasNoOpen -- いいえ --> consultReturn
-        employeeHasNoOpen -- はい --> addLoan
-        addLoan --> setLent
-        setLent --> lendingWritesOk
+        employeeHasNoOpen -- はい --> setLent
+        setLent --> addLoan
+        addLoan --> lendingWritesOk
         lendingWritesOk -- はい --> lendingAudit
         lendingAudit --> lendingDone
         lendingWritesOk -- いいえ --> rollbackLoan
@@ -83,7 +83,7 @@ flowchart TD
         returnWritesOk{両方の書込が<br/>成功したか}
         returnAudit[監査ログ記録]
         returnDone((返却完了))
-        rollbackReturn[返却日時を戻し<br/>端末状態をLENTに復旧]
+        rollbackReturn[端末状態をLENTに戻し<br/>返却日時を空に復旧]
         returnRollbackOk{ロールバックが<br/>成功したか}
         returnRecovered[処理失敗・復旧済み]
         returnStop[利用停止・管理者へ連絡]
@@ -113,15 +113,16 @@ flowchart TD
     classDef critical fill:#fecaca,stroke:#536071,color:#111827
     classDef success fill:#dcfce7,stroke:#536071,color:#111827
     class lendConfirmed,lockAcquired,validInput,uniqueDevice,laptop,activeEmployee,consistent,availableAndNoOpen,employeeHasNoOpen,lendingWritesOk,lendingRollbackOk,oneOpenLoan,borrowerIsActor,deviceIsLent,returnWritesOk,returnRollbackOk decision
-    class lendScreen,returnScreen,processType,addLoan,setLent,lendingAudit,rollbackLoan,setReturnedAt,setAvailable,returnAudit,rollbackReturn action
+    class lendScreen,returnScreen,processType,setLent,addLoan,lendingAudit,rollbackLoan,setReturnedAt,setAvailable,returnAudit,rollbackReturn action
     class busy,inputError,deviceError,outOfScope,noEligibility,adminStop,unavailable,consultReturn,lendingRecovered,noReturnTarget,rejectProxy,returnRecovered error
     class lendingStop,returnStop critical
     class lendingDone,returnDone success
 ```
 
-## 処理順序の補足
+## 処理順序とひし形（判断）の補足
 
-- 貸出確定と返却確定は、処理種別を判定する前に `ScriptLock` を取得します。取得できなければ、書き込みを始めず混雑メッセージを返します。
-- 貸出は、端末状態を `LENT` に更新してから貸出台帳に新規行を追加します。返却は、貸出台帳に返却日時を記録してから端末状態を `AVAILABLE` に更新します。
-- 書き込みに失敗した場合は補償処理を行います。補償も失敗したときは処理を止め、管理者に連絡します。スプレッドシートには複数シートをまとめて確定するトランザクションがないため、強制終了時に残る不整合の照合は管理者の運用に含めます。
-- 図は元資料の判断と分岐を表したものです。現行コードの更新順序、ロック、ロールバックの詳細は [README.md](README.md) を参照してください。
+- フロー全体で **16個の判断（ひし形）** を設けています（正常系の申請確定確認1個＋例外・排他・整合性チェック15個）。
+- 貸出確定と返却確定は、処理種別を判定してシートを読み取る前に `ScriptLock` を取得します。取得できなければ、書き込みを始めず混雑メッセージを返します。
+- **貸出の更新順序:** 先に端末状態を `LENT` に更新してから、貸出台帳に新規行を追加します（途中停止しても `AVAILABLE` のまま放置されず、二重貸出を防ぐため）。
+- **返却の更新順序:** 先に貸出台帳に返却日時を記録してから、端末状態を `AVAILABLE` に更新します。
+- 書き込みに失敗した場合は補償処理（ロールバック）を行います。補償も失敗したときは処理を止め、管理者に連絡します。更新順序、ロック、ロールバックの詳細は [README.md](README.md) を参照してください。
