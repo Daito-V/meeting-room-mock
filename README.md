@@ -10,6 +10,7 @@ Google Apps Script の Web アプリで共用ノートPCの貸出と返却を行
 - `flowchart.md`: 添付の貸出・返却例外分岐図を Mermaid 形式で記載
 - `test-cases.md`: 手動テストケース
 - `prompts.md`: 機能追加、レビュー、仕様確認用のプロンプト集
+- `PC貸出機能 仕様書(統合版）.md`: PC貸出機能の統合仕様書
 
 ## 初期設定
 
